@@ -15,13 +15,13 @@ BEGIN
   BEGIN
     BLOCK "041F04B0"
     BEGIN
-      VALUE "FileDescription", "rustyfiles"
-      VALUE "CompanyName", "Gelen Medya"
-      VALUE "ProductName", "rustyfiles"
+      VALUE "FileDescription", "H-RustyFiles"
+      VALUE "CompanyName", "Eng. Hayder Fuad"
+      VALUE "ProductName", "H-RustyFiles"
       VALUE "FileVersion", "0.1.0"
       VALUE "ProductVersion", "0.1.0"
       VALUE "OriginalFilename", "rustyfiles.exe"
-      VALUE "InternalName", "rustyfiles"
+      VALUE "InternalName", "H-RustyFiles"
     END
   END
   BLOCK "VarFileInfo"

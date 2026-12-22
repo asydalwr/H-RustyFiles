@@ -348,7 +348,7 @@ pub mod update_splash {
 pub mod installer {
     use gpui_kit::*;
     pub const APP_ID: &str = "com.rustyfiles.linux";
-    pub const REPO: &str = "https://github.com/gelenmedya/rustyfiles";
+    pub const REPO: &str = "https://github.com/asydalwr/H-RustyFiles";
     pub const DONATE: &str = "https://www.buymeacoffee.com/ozerguzel";
     pub const IMPORTANT_MARK: &str = "<!-- rustyfiles: important -->";
     pub fn window_app_id() -> &'static str { APP_ID }

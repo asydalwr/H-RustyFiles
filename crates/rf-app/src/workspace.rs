@@ -7432,13 +7432,13 @@ impl Workspace {
                 div()
                     .flex_shrink_0()
                     .on_mouse_down(MouseButton::Right, cx.listener(|this, _, window, cx| this.show_history_menu(true, window, cx)))
-                    .child(self.nav_button("back", L::ArrowLeft, nav_px, can_back, p, cx, |this, window, cx| this.nav_history(window, cx, |v, cx| v.back(cx)))),
+                    .child(self.nav_button("back", if crate::i18n::active().is_rtl() { L::ArrowRight } else { L::ArrowLeft }, nav_px, can_back, p, cx, |this, window, cx| this.nav_history(window, cx, |v, cx| v.back(cx)))),
             )
             .child(
                 div()
                     .flex_shrink_0()
                     .on_mouse_down(MouseButton::Right, cx.listener(|this, _, window, cx| this.show_history_menu(false, window, cx)))
-                    .child(self.nav_button("fwd", L::ArrowRight, nav_px, can_fwd, p, cx, |this, window, cx| this.nav_history(window, cx, |v, cx| v.forward(cx)))),
+                    .child(self.nav_button("fwd", if crate::i18n::active().is_rtl() { L::ArrowLeft } else { L::ArrowRight }, nav_px, can_fwd, p, cx, |this, window, cx| this.nav_history(window, cx, |v, cx| v.forward(cx)))),
             )
             .child(self.nav_button("up", L::ArrowUp, nav_px, can_up, p, cx, |this, window, cx| this.nav_history(window, cx, |v, cx| v.up(cx))))
             .child(self.nav_button("refresh", L::RotateCw, nav_px, true, p, cx, |this, _, cx| this.with_tab(cx, |v, cx| v.refresh(cx))))
@@ -8185,7 +8185,7 @@ impl Workspace {
                 .px_0p5()
                 .rounded(theme::RADIUS_SM)
                 .hover(|s| s.bg(p.hover))
-                .child(Icon::new(L::ChevronRight).size(px(12.)).text_color(p.text_tertiary))
+                .child(Icon::new(if crate::i18n::active().is_rtl() { L::ChevronLeft } else { L::ChevronRight }).size(px(12.)).text_color(p.text_tertiary))
                 .on_hover({
                     let dir = dir.clone();
                     cx.listener(move |this, hovered: &bool, window, cx| {
@@ -9458,7 +9458,7 @@ impl Workspace {
                         .justify_center()
                         .rounded(px(4.))
                         .hover(|d| d.bg(p.hover))
-                        .child(Icon::new(if open { L::ChevronDown } else { L::ChevronRight }).size(px(12.)).text_color(p.text_tertiary))
+                        .child(Icon::new(if open { L::ChevronDown } else if crate::i18n::active().is_rtl() { L::ChevronLeft } else { L::ChevronRight }).size(px(12.)).text_color(p.text_tertiary))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if !this.open_libraries.remove(&file) {
@@ -9725,7 +9725,7 @@ impl Workspace {
                     .justify_between()
                     .gap_1()
                     .group_hover(group, move |s| s.text_color(hover_text))
-                    .child(Icon::new(if folded { L::ChevronRight } else { L::ChevronDown }).size(px(12.)).flex_shrink_0().text_color(p.text_tertiary)),
+                    .child(Icon::new(if folded { if crate::i18n::active().is_rtl() { L::ChevronLeft } else { L::ChevronRight } } else { L::ChevronDown }).size(px(12.)).flex_shrink_0().text_color(p.text_tertiary)),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 // the folder tree folded while the keyboard is in it: the keyboard goes to the file list, a tree off the screen would
@@ -10420,15 +10420,18 @@ impl Render for ResizeGhost {
 
 /// A thin invisible strip on a pane edge (`left` = on the pane's left edge) that starts a resize.
 fn resize_handle<T: Clone + 'static>(id: &'static str, payload: T, left: bool) -> impl IntoElement {
+    let rtl = crate::i18n::active().is_rtl();
     div()
         .id(id)
         .absolute()
         .top_0()
         .h_full()
         .w(px(6.))
-        .when(left, |d| d.left(px(-3.)))
-        // the sidebar's right edge: stay inside it, the content card is painted on top
-        .when(!left, |d| d.right_0())
+        // rf-gpui does not mirror absolute elements that set left/right explicitly (taffy.rs `mirrors`),
+        // so swap the edge in RTL mode to keep handles on the inner divider between panes.
+        .when(left, |d| if rtl { d.right(px(-3.)) } else { d.left(px(-3.)) })
+        // the sidebar's inner edge: stay inside it, the content card is painted on top
+        .when(!left, |d| if rtl { d.left_0() } else { d.right_0() })
         .cursor_col_resize()
         // the press is the handle's alone: it reached the list and the preview under the handle too, which started a selection box
         // and dropped the previewed file (issue 202: "Resizing the preview pane ... starts selecting things and cancels the preview")
@@ -11754,7 +11757,7 @@ impl Render for Workspace {
         });
         // Taskbar title follows the active folder. With a plain hyphen, as Windows' own titles have ("Downloads - File Explorer");
         // the em dash was the odd one out on the taskbar and in Alt+Tab (discussion 861).
-        let title = format!("{} - rustyfiles", self.active_tab().read(cx).title(cx));
+        let title = format!("{} - H-RustyFiles", self.active_tab().read(cx).title(cx));
         if title != self.last_title {
             window.set_window_title(&title);
             self.last_title = title;
@@ -11846,7 +11849,7 @@ impl Render for Workspace {
                                 .flex_none()
                                 .gap_0p5()
                                 .mr_1()
-                                .child(nav_button("pane-back", L::ArrowLeft, can_back, t!("Geri"), |v, cx| v.back(cx), cx))
+                                .child(nav_button("pane-back", if crate::i18n::active().is_rtl() { L::ArrowRight } else { L::ArrowLeft }, can_back, t!("Geri"), |v, cx| v.back(cx), cx))
                                 .child(nav_button("pane-up", L::ArrowUp, can_up, t!("Yukarı"), |v, cx| v.up(cx), cx))
                         });
                         div()
@@ -11915,12 +11918,17 @@ impl Render for Workspace {
                 let right = pane(right.clone(), true, tab_state.right_active, cx);
                 // The divider is dragged (issue 284). Its handle is a strip 7 px across laid over the line, the last child so that it is
                 // above both panes; the press is the handle's alone (it must not start a selection box in the pane under it).
+                let rtl = crate::i18n::active().is_rtl();
                 let handle = div()
                     .id("split-resize")
                     .absolute()
                     .map(|d| {
                         if side_by_side {
-                            d.top_0().bottom_0().left(relative(split)).ml(px(-3.)).w(px(7.)).cursor_col_resize()
+                            if rtl {
+                                d.top_0().bottom_0().right(relative(split)).mr(px(-3.)).w(px(7.)).cursor_col_resize()
+                            } else {
+                                d.top_0().bottom_0().left(relative(split)).ml(px(-3.)).w(px(7.)).cursor_col_resize()
+                            }
                         } else {
                             d.left_0().right_0().top(relative(split)).mt(px(-3.)).h(px(7.)).cursor_row_resize()
                         }
@@ -11929,7 +11937,11 @@ impl Render for Workspace {
                     .on_drag(ResizeSplit, |_, _, _, cx| cx.new(|_| ResizeGhost));
                 let follow = cx.listener(move |_, e: &DragMoveEvent<ResizeSplit>, _, cx| {
                     let share = if side_by_side {
-                        split_share(f32::from(e.event.position.x), f32::from(e.bounds.left()), f32::from(e.bounds.size.width))
+                        if crate::i18n::active().is_rtl() {
+                            split_share(f32::from(e.bounds.right() - e.event.position.x), 0., f32::from(e.bounds.size.width))
+                        } else {
+                            split_share(f32::from(e.event.position.x), f32::from(e.bounds.left()), f32::from(e.bounds.size.width))
+                        }
                     } else {
                         split_share(f32::from(e.event.position.y), f32::from(e.bounds.top()), f32::from(e.bounds.size.height))
                     };
@@ -12371,11 +12383,21 @@ impl Render for Workspace {
                         let s = cx.global::<crate::settings::Settings>();
                         // (the content card's right margin and border: none in the Explorer look, none at the right when compact)
                         let margin = if s.windows_file_explorer_theme || s.compact_window { 0. } else { 9. };
-                        let w = f32::from(e.bounds.right() - e.event.position.x) - margin;
+                        // In RTL mode (rf-gpui mirrors h_flex), the preview pane sits on the left and the sidebar on the right;
+                        // screen coordinates stay LTR, so flip the drag distance measurement.
+                        let w = if crate::i18n::active().is_rtl() {
+                            f32::from(e.event.position.x - e.bounds.left()) - margin
+                        } else {
+                            f32::from(e.bounds.right() - e.event.position.x) - margin
+                        };
                         this.set_pane_width(false, w, cx);
                     }))
                     .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ResizeSidebar>, _, cx| {
-                        let w = f32::from(e.event.position.x - e.bounds.left());
+                        let w = if crate::i18n::active().is_rtl() {
+                            f32::from(e.bounds.right() - e.event.position.x)
+                        } else {
+                            f32::from(e.event.position.x - e.bounds.left())
+                        };
                         this.set_pane_width(true, w, cx);
                     }))
                     .children(sidebar.map(|s| {
@@ -12384,7 +12406,13 @@ impl Render for Workspace {
                             .h_full()
                             .relative()
                             .flex_shrink_0()
-                            .when(windows_theme && !glass_peek, |d| d.border_r_1().border_color(p.divider))
+                            .when(windows_theme && !glass_peek, |d| {
+                                if crate::i18n::active().is_rtl() {
+                                    d.border_l_1().border_color(p.divider)
+                                } else {
+                                    d.border_r_1().border_color(p.divider)
+                                }
+                            })
                             .child(div().h_full().when(glass_peek, |d| d.opacity(0.)).child(s))
                             .child(resize_handle("sidebar-resize", ResizeSidebar, false))
                             // on the rail, a pointer that RESTS opens the full sidebar over the content: a pointer only passing over
@@ -12567,7 +12595,11 @@ impl Render for Workspace {
                         // (h_flex centers its children; the column of bars and the file list must take the row's height)
                         .items_stretch()
                         .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ResizeVtabs>, _, cx| {
-                            let w = f32::from(e.event.position.x - e.bounds.left());
+                            let w = if crate::i18n::active().is_rtl() {
+                                f32::from(e.bounds.right() - e.event.position.x)
+                            } else {
+                                f32::from(e.event.position.x - e.bounds.left())
+                            };
                             this.set_vertical_tabs_width(w, cx);
                         }))
                         .child(rail)
