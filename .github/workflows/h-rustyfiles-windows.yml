@@ -1,0 +1,206 @@
+name: H-RustyFiles Windows Build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*", "h-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build, Sign & Package (x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo builds
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binaries
+        run: cargo build --release --locked -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate -p rf-launcher
+
+      - name: Read app version and stage files
+        id: meta
+        shell: pwsh
+        run: |
+          $cargoToml = Get-Content Cargo.toml -Raw
+          if ($cargoToml -match '(?m)^version\s*=\s*"([^"]+)"') {
+            $ver = $matches[1]
+          } else {
+            $ver = "0.0.0"
+          }
+          $numericVer = ($ver -split '[-+]')[0]
+          "version=$ver" | Out-File -Append $env:GITHUB_OUTPUT
+          "numeric_version=$numericVer" | Out-File -Append $env:GITHUB_OUTPUT
+
+          New-Item -ItemType Directory -Force -Path publish, out | Out-Null
+          $bins = @(
+            "target/release/rustyfiles.exe",
+            "target/release/directlook.exe",
+            "target/release/rustyfiles-shellguard.exe",
+            "target/release/rustyfiles-elevated.exe",
+            "target/release/rustyfiles-launcher.exe",
+            "target/release/rustyfiles_dialog.dll"
+          )
+          Copy-Item $bins -Destination publish -Force
+          Copy-Item LICENSE, NOTICE.md, README.ar.md -Destination publish -Force
+
+      - name: Generate temporary self-signed certificate and sign binaries
+        shell: pwsh
+        run: |
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe |
+            Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) {
+            throw "signtool.exe not found on runner"
+          }
+          "SIGNTOOL=$signtool" | Out-File -Append $env:GITHUB_ENV
+
+          $cert = New-SelfSignedCertificate `
+            -Type CodeSigningCert `
+            -Subject "CN=Eng. Hayder Fuad" `
+            -KeyExportPolicy Exportable `
+            -HashAlgorithm SHA256 `
+            -NotAfter (Get-Date).AddYears(2) `
+            -CertStoreLocation "Cert:\CurrentUser\My"
+
+          $bytes = New-Object byte[] 24
+          [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+          $pwdPlain = [Convert]::ToBase64String($bytes)
+          $pwd = ConvertTo-SecureString -String $pwdPlain -Force -AsPlainText
+
+          $pfxPath = Join-Path $env:RUNNER_TEMP "h-rustyfiles-selfsigned.pfx"
+          Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $pwd | Out-Null
+          Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -Force
+
+          Write-Host "::add-mask::$pwdPlain"
+          "PFX_PATH=$pfxPath" | Out-File -Append $env:GITHUB_ENV
+          "PFX_PASSWORD=$pwdPlain" | Out-File -Append $env:GITHUB_ENV
+
+          foreach ($file in Get-ChildItem publish -File | Where-Object { $_.Extension -in '.exe', '.dll' }) {
+            & $signtool sign /f $pfxPath /p $pwdPlain /fd SHA256 /d "H-RustyFiles" $file.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Failed to sign $($file.FullName)" }
+          }
+
+      - name: Build Inno Setup installer
+        shell: pwsh
+        run: |
+          $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc) {
+            $candidate = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            if (Test-Path $candidate) {
+              $iscc = $candidate
+            } else {
+              choco install innosetup -y --no-progress | Out-Null
+              $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            }
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "Inno Setup compiler (ISCC.exe) not found"
+          }
+
+          $innoDir = Split-Path $iscc -Parent
+          $langLines = @('Name: "english"; MessagesFile: "compiler:Default.isl"')
+          if (Test-Path (Join-Path $innoDir "Languages\Arabic.isl")) {
+            $langLines += 'Name: "arabic"; MessagesFile: "compiler:Languages\Arabic.isl"'
+          }
+          $languages = $langLines -join "`r`n"
+
+          $publishDir = (Resolve-Path publish).Path
+          $outDir = (Resolve-Path out).Path
+          $iconPath = (Resolve-Path "crates\rf-app\assets\rustyfiles.ico").Path
+          $issPath = Join-Path $env:RUNNER_TEMP "h-rustyfiles.iss"
+
+          @"
+          [Setup]
+          AppId={{E7A4C8B2-6A14-4F31-9B18-7C5A8E9D2F10}
+          AppName=H-RustyFiles
+          AppVersion=${{ steps.meta.outputs.numeric_version }}
+          AppVerName=H-RustyFiles ${{ steps.meta.outputs.version }}
+          AppPublisher=Eng. Hayder Fuad
+          AppPublisherURL=https://github.com/asydalwr/H-RustyFiles
+          AppSupportURL=https://github.com/asydalwr/H-RustyFiles/issues
+          DefaultDirName={autopf}\H-RustyFiles
+          DefaultGroupName=H-RustyFiles
+          PrivilegesRequired=lowest
+          PrivilegesRequiredOverridesAllowed=dialog
+          OutputDir=$outDir
+          OutputBaseFilename=H-RustyFiles-Setup
+          SetupIconFile=$iconPath
+          UninstallDisplayIcon={app}\rustyfiles.exe
+          Compression=lzma2
+          SolidCompression=yes
+          ArchitecturesAllowed=x64compatible
+          ArchitecturesInstallIn64BitMode=x64compatible
+          WizardStyle=modern
+
+          [Languages]
+          $languages
+
+          [Tasks]
+          Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+          [Files]
+          Source: "$publishDir\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+          [Icons]
+          Name: "{group}\H-RustyFiles"; Filename: "{app}\rustyfiles.exe"
+          Name: "{autodesktop}\H-RustyFiles"; Filename: "{app}\rustyfiles.exe"; Tasks: desktopicon
+
+          [Run]
+          Filename: "{app}\rustyfiles.exe"; Description: "{cm:LaunchProgram,H-RustyFiles}"; Flags: nowait postinstall skipifsilent
+          "@ | Set-Content -Path $issPath -Encoding UTF8
+
+          & $iscc $issPath
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
+      - name: Sign installer and create portable zip
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path "out\H-RustyFiles-Setup.exe").Path
+          & $env:SIGNTOOL sign /f $env:PFX_PATH /p $env:PFX_PASSWORD /fd SHA256 /d "H-RustyFiles Setup" $setup
+          if ($LASTEXITCODE -ne 0) { throw "Failed to sign $setup" }
+
+          Compress-Archive -Path publish\* -DestinationPath out\H-RustyFiles-Portable-x64.zip -Force
+          Copy-Item publish\rustyfiles.exe -Destination out\rustyfiles.exe -Force
+
+      - name: Remove temporary certificate
+        if: always()
+        shell: pwsh
+        run: |
+          if ($env:PFX_PATH -and (Test-Path $env:PFX_PATH)) {
+            Remove-Item -LiteralPath $env:PFX_PATH -Force
+          }
+
+      - name: Generate SHA-256 checksums
+        shell: pwsh
+        run: |
+          $files = @(
+            "out\H-RustyFiles-Setup.exe",
+            "out\H-RustyFiles-Portable-x64.zip",
+            "out\rustyfiles.exe"
+          )
+          $lines = foreach ($f in $files) {
+            $h = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLower()
+            $name = Split-Path $f -Leaf
+            "$h  $name"
+          }
+          $lines | Set-Content -Path out\SHA256SUMS.txt -Encoding ASCII
+          Get-Content out\SHA256SUMS.txt
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: H-RustyFiles-windows-x64
+          path: |
+            out/H-RustyFiles-Setup.exe
+            out/H-RustyFiles-Portable-x64.zip
+            out/rustyfiles.exe
+            out/SHA256SUMS.txt
+          if-no-files-found: error
